@@ -1,0 +1,100 @@
+flowchart TD
+    %% STYLE DEFINICJE
+    classDef screen fill:#1e293b,stroke:#4d94db,stroke-width:2px,color:#f0f6fc
+    classDef highfi fill:#172554,stroke:#60a5fa,stroke-width:2.5px,color:#eff6ff
+    classDef stateLoad fill:#332b00,stroke:#e5be3b,stroke-width:2px,stroke-dasharray: 5 5,color:#fde047
+    classDef stateEmpty fill:#1f242d,stroke:#8b949e,stroke-width:2px,stroke-dasharray: 4 4,color:#cbd5e1
+    classDef stateError fill:#3b1219,stroke:#ff3b3b,stroke-width:2px,color:#fca5a5
+    classDef stateSuccess fill:#0f2e1d,stroke:#1aff4d,stroke-width:2px,color:#86efac
+    classDef decision fill:#242933,stroke:#a855f7,stroke-width:2px,color:#f3e8ff
+
+    %% ==================== MODUŁ 1: APLIKACJA SAMOCHODOWA / HUD ====================
+    subgraph APP_HUD ["A. APLIKACJA SKANERA HUD (ScanCy.py + Makiety High-Fi)"]
+        START_APP(["Start aplikacji ScanCy"]) --> INIT_SYS["Inicjalizacja:<br/>• Odczyt settings.json<br/>• Uruchomienie i przygotowanie OCR w tle<br/>• Sprawdzenie lokalizacji"]
+
+        INIT_SYS --> LOC_CHECK{"Udostępnianie<br/>lokalizacji włączone?"}
+        LOC_CHECK -- "Nie" --> BANNER_OFF["Baner: 'OKOLICA: NIEDOSTĘPNE'"]:::stateEmpty
+        LOC_CHECK -- "Tak, błąd GPS/sieci" --> BANNER_ERR["Baner: 'BŁĄD LOKALIZACJI'"]:::stateError
+        LOC_CHECK -- "Tak, pobrano GPS" --> BANNER_OK["Baner: '[MIEJSCOWOŚĆ]'"]:::stateSuccess
+
+        BANNER_OFF & BANNER_ERR & BANNER_OK --> HUD_EMPTY["<b>[Stan Pusty HUD — Ekran Skanera]</b><br/>• Tablica: 'XX XXXX'<br/>• Prawdopodobieństwo: 0%<br/>• Status: 'Brak w bazie!'<br/>• Szczegóły: 'Wkrótce' | W okolicy: 'Brak zgłoszeń'"]:::stateEmpty
+
+        %% NAWIGACJA BOCZNA
+        HUD_EMPTY --> NAV_MENU{"Wybór pozycji w menu"}
+        NAV_MENU -- "HISTORIA / BAZA OTOCZENIA /<br/>ALERTY / WIADOMOŚCI" --> VIEW_WIP["<b>[Widok: Strona_TuSieRemontuje]</b><br/>Stan pusty / W trakcie prac:<br/>'Trwają prace'"]:::stateEmpty
+
+        NAV_MENU -- "KONTO" --> VIEW_ACC["<b>[Widok: Strona_Konto]</b><br/>Logowanie (Login + Hasło)"]:::screen
+        VIEW_ACC --> ACT_LOGIN["Kliknięcie 'ZALOGUJ SIĘ'"] --> ERR_LOGIN["<b>[Stan Błędny]</b><br/>'Nieprawidłowy login lub hasło.'"]:::stateError
+
+        NAV_MENU -- "USTAWIENIA" --> VIEW_SET["<b>[Widok: Strona_Settings]</b><br/>Źródło obrazu, długość powtórki (15–120 s),<br/>status bazy, wyciszenie, GPS, głośność"]:::screen
+        VIEW_SET --> SET_ACT{"Akcja użytkownika"}
+        SET_ACT -- "ZAPISZ USTAWIENIA" --> SET_OK["Zapis do settings.json<br/>Komunikat sukcesu (4s)"]:::stateSuccess
+        SET_ACT -- "Błąd zapisu" --> SET_ERR["<b>[Stan Błędny]</b><br/>'Błąd zapisu'"]:::stateError
+        SET_ACT -- "STRONA SCANCY" --> PORTAL_ENTRY
+
+        %% TRYB SKANOWANIA
+        NAV_MENU -- "SKANER" --> SRC_MODE{"Źródło obrazu"}
+        SRC_MODE -- "Kamerka wbudowana / USB" --> CAM_INIT["<b>[Stan Ładowania]</b><br/>Viewport: 'Uruchamianie kamerki...'"]:::stateLoad
+        CAM_INIT --> CAM_AVAIL{"Kamera dostępna?"}
+        CAM_AVAIL -- "Nie / błąd otwarcia" --> CAM_ERR["<b>[Stan Błędny]</b><br/>Komunikat błędu w Viewport<br/>Odblokowanie 'START SKANOWANIA'"]:::stateError
+        CAM_AVAIL -- "Tak" --> START_LIVE["Kliknięcie '▶ START SKANOWANIA'"]
+        START_LIVE --> SCAN_LOOP["<b>[Stan Ładowania / Pracy]</b><br/>Przycisk: '● SKANOWANIE NA ŻYWO'<br/>Analiza klatek co 600 ms"]:::stateLoad
+
+        SRC_MODE -- "Plik (Zdjęcie)" --> START_FILE["Kliknięcie '▶ START SKANOWANIA'"]
+        START_FILE --> DIALOG_FILE["Okno wyboru pliku graficznego"]
+        DIALOG_FILE --> FILE_OK{"Wybrano obraz?"}
+        FILE_OK -- "Anulowano" --> HUD_EMPTY
+        FILE_OK -- "Tak" --> SCAN_FILE_LOAD["<b>[Stan Ładowania]</b><br/>Przycisk: '⏳ SKANOWANIE...'<br/>Odczyt OCR z obrazu"]:::stateLoad
+
+        %% OCR I ZAPYTANIE DO BAZY
+        SCAN_LOOP & SCAN_FILE_LOAD --> OCR_FOUND{"Czy OCR rozpoznał<br/>tablicę rejestracyjną?"}
+        OCR_FOUND -- "Nie" --> HUD_EMPTY
+        OCR_FOUND -- "Tak (nowy numer)" --> DB_QUERY["<b>[Stan Ładowania Bazy]</b><br/>Wpisanie tablicy na HUD<br/>Status: 'Sprawdzanie w bazie...' (żółty)"]:::stateLoad
+
+        DB_QUERY --> DB_OUTCOME{"Odpowiedź z bazy Supabase"}
+
+        DB_OUTCOME -- "Błąd połączenia / sieci" --> STATE_DB_ERR["<b>[Stan Błędny Bazy]</b><br/>Status: 'Błąd połączenia z bazą'<br/>W Ustawieniach: '● BRAK POŁĄCZENIA'"]:::stateError
+
+        DB_OUTCOME -- "Trafienie: tabela 'radiowozy'<br/>(wysoka zgodność / baza)" --> HIGHFI_1["<b>[Makieta High-Fi: ScanCy1.png / Podglad1.png]</b><br/>• Czerwony alert: 'POTENCJALNA POLICJA'<br/>• Prawdopodobieństwo: 99% <br/>• Status: 'W bazie!!!' / 'W BAZIE POLICJI!!!'<br/>• Analiza: BMW, Seria 3 GT 330i xDrive,<br/>  2016–2020, Czarny + miniatury detali i okolicy"]:::highfi
+
+        DB_OUTCOME -- "Brak w bazie, ale wykryto<br/>cechy (antenka / czysta ramka)" --> HIGHFI_2["<b>[Makieta High-Fi: ScanCy2.png / Podglad2.png]</b><br/>• Zielony status pod tablicą: 'Brak w bazie!'<br/>• Czerwony alert z cech: 'POTENCJALNA POLICJA'<br/>• Prawdopodobieństwo: 76%<br/>• Analiza cech: 'Antenka na dachu',<br/>  'Czysta ramka rejestracji' | W okolicy: 'Brak zgłoszeń'"]:::highfi
+
+        DB_OUTCOME -- "Trafienie: tabela 'skradzione'" --> STATE_STOLEN["<b>[Stan Alertu Kradzieży — ScanCy.py]</b><br/>• Alert: 'POJAZD SKRADZIONY'<br/>• Status: 'SKRADZIONY POJAZD!!!'<br/>• Dane pojazdu w kolorze cyjanowym"]:::stateSuccess
+
+        DB_OUTCOME -- "Brak w bazie i brak<br/>cech policyjnych" --> STATE_CIVIL["<b>[Stan Neutralny — Pojazd Cywilny]</b><br/>• Prawdopodobieństwo: 15%<br/>• Zielony napis: 'Brak w bazie!'<br/>• Ukryty alert policyjny"]:::screen
+
+        HIGHFI_1 & HIGHFI_2 & STATE_STOLEN & STATE_CIVIL --> USER_HUD_ACT{"Akcja na pasku dolnym"}
+        USER_HUD_ACT -- "■ STOP SKANOWANIA" --> HUD_STOPPED["Zatrzymanie skanowania i kamery<br/>'Kamerka zatrzymana — kliknij START SKANOWANIA'"]:::stateEmpty
+        USER_HUD_ACT -- "✓ OZNACZ POJAZD /<br/>💾 POWTÓRKA / ↪ UDOSTĘPNIJ ALERT" --> HUD_ACTION_OK["Zapis powtórki / oznaczenie /<br/>udostępnienie alertu"]:::stateSuccess
+    end
+
+    %% ==================== MODUŁ 2: PORTAL WEBOWY ====================
+    subgraph WEB_APP ["B. PORTAL BAZODANOWY WEB (index.html)"]
+        PORTAL_ENTRY(["Wejście na portal ScanCy"]) --> WEB_HOME["<b>[Widok Web: Strona główna]</b><br/>4 kafelki modułów + sekcja prawna"]:::screen
+        WEB_HOME --> WEB_NAV{"Wybór kafelka"}
+
+        WEB_NAV -- "Dodaj radiowóz /<br/>Zgłoś skradziony samochód" --> WEB_FORM["<b>[Widok Web: Formularz zgłoszenia]</b><br/>Marka, Model, Rok, Kolor,<br/>Rejestracja, Opis, Zdjęcia (max 6)"]:::screen
+
+        WEB_FORM --> IMG_CHECK{"Walidacja plików zdjęć"}
+        IMG_CHECK -- "Nie-obraz lub > 6 zdjęć" --> TOAST_ERR_IMG["<b>[Stan Błędny]</b><br/>Komunikat o limicie lub formacie"]:::stateError
+        IMG_CHECK -- "OK (1–6 zdjęć)" --> IMG_THUMBS["Podgląd miniatur + przycisk '✕'"]
+
+        IMG_THUMBS & WEB_FORM --> SUBMIT_FORM["Wysłanie formularza"]
+        SUBMIT_FORM --> WEB_LOAD_DB["<b>[Stan Ładowania]</b><br/>Przycisk: 'Sprawdzanie bazy...'"]:::stateLoad
+        WEB_LOAD_DB --> DUP_CHECK{"Czy rejestracja<br/>jest już w bazie?"}
+
+        DUP_CHECK -- "Błąd połączenia" --> TOAST_ERR_DB["<b>[Stan Błędny]</b><br/>'Błąd bazy danych: ...'"]:::stateError
+        DUP_CHECK -- "Duplikat bez nowych zdjęć" --> TOAST_INFO["<b>[Stan Informacyjny]</b><br/>'Pojazd jest już w bazie!'"]:::stateEmpty
+        DUP_CHECK -- "Duplikat + nowe zdjęcia" --> WEB_UPD["<b>[Stan Ładowania]</b><br/>Kompresja FHD + upload + UPDATE"]:::stateLoad
+        DUP_CHECK -- "Nowy rekord" --> WEB_INS["<b>[Stan Ładowania]</b><br/>Kompresja FHD + upload + INSERT"]:::stateLoad
+
+        WEB_UPD & WEB_INS --> TOAST_SUCCESS["<b>[Stan Sukcesu]</b><br/>Potwierdzenie i przejście do bazy"]:::stateSuccess
+
+        WEB_NAV -- "Baza Radiowozów /<br/>Baza Skradzionych" --> WEB_LIST["<b>[Widok Web: Widok tabeli]</b><br/>Wczytanie danych z Supabase"]:::screen
+        TOAST_SUCCESS --> WEB_LIST
+
+        WEB_LIST --> HAS_ROWS{"Czy są rekordy?"}
+        HAS_ROWS -- "Brak (0 rekordów)" --> WEB_EMPTY["<b>[Stan Pusty]</b><br/>Tabela bez wierszy"]:::stateEmpty
+        HAS_ROWS -- "Są rekordy" --> OPEN_MODAL["Kliknięcie miniatury zdjęcia"]
+        OPEN_MODAL --> MODAL_VIEW["<b>[Widok Modal: #imageModal]</b><br/>Licznik (1/N), strzałki, klawiatura, swipe"]:::screen
+    end
