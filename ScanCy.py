@@ -3523,8 +3523,8 @@ class ScanCyMainWindow(QMainWindow):
         elif category=="SKRADZIONY":
             self.update_analysis(probability=1, plate=plate_display, in_database=True, db_category="SKRADZIONY")
 
-
-app = QApplication(sys.argv)
-window = ScanCyMainWindow()
-window.showMaximized()
-sys.exit(app.exec())
+if __name__ == "__main__":
+    app = QApplication(sys.argv)
+    window = ScanCyMainWindow()
+    window.showMaximized()
+    sys.exit(app.exec())
