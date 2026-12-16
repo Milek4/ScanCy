@@ -2,6 +2,18 @@ import json
 import time
 import pytest
 from PyQt6.QtGui import QColor, QImage, QPainter
+import importlib.util
+import sys
+from pathlib import Path
+
+_MAIN_SCANCY = Path(__file__).resolve().parent.parent / "ScanCy.py"
+if _MAIN_SCANCY.is_file():
+    _spec = importlib.util.spec_from_file_location("ScanCy", str(_MAIN_SCANCY))
+    if _spec and _spec.loader:
+        _mod = importlib.util.module_from_spec(_spec)
+        sys.modules["ScanCy"] = _mod
+        _spec.loader.exec_module(_mod)
+
 import ScanCy
 
 
